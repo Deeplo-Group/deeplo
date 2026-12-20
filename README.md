@@ -19,7 +19,7 @@ This was created for the purpose of easy and **simple** photo conversion; here a
 | WEBP | ✅ |
 | ICO | ✅ |
 | TIFF | ✅ |
-| RAW | ⚠️ |
+| RAW | ✅ |
 > The RAW format worked (even in Adobe software), but the issue is that the photo ends up becoming brighter—that’s why.
 # Installation
 ### Binary 

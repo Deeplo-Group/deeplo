@@ -93,24 +93,38 @@ def _save_dng(arr_rgb: np.ndarray, target_dng: pathlib.Path, compress: bool) -> 
     tags.set(Tag.PlanarConfiguration, 1)
     tags.set(Tag.DNGVersion, [1, 4, 0, 0])
     tags.set(Tag.DNGBackwardVersion, [1, 2, 0, 0])
+    tags.set(Tag.UniqueCameraModel, "Linear sRGB Virtual Camera")
     tags.set(Tag.BlackLevel, [0, 0, 0])
     tags.set(Tag.WhiteLevel, [65535, 65535, 65535])
 
-    # --- POPRAWKA NAŚWIETLANIA I KOLORÓW ---
-    # 1. Macierz konwersji XYZ -> sRGB (D65), aby program wiedział, że to przestrzeń sRGB
+    # 1. ColorMatrix1: macierz sRGB -> XYZ (D65) zgodna ze specyfikacją Adobe DNG
     tags.set(Tag.ColorMatrix1, [
-        (32406, 10000), (-15372, 10000), (-4986, 10000),
-        (-9689, 10000), (18758, 10000), (415, 10000),
-        (557, 10000), (-2040, 10000), (10570, 10000),
+        (4124, 10000), (3576, 10000), (1805, 10000),
+        (2126, 10000), (7152, 10000), (722, 10000),
+        (193, 10000), (1192, 10000), (9505, 10000),
     ])
 
-    # 2. Iluminant D65 (standardowy dla sRGB, kod 21)
+    # 2. ForwardMatrix1: mapuje zbalansowane liniowe sRGB bezpośrednio do XYZ D50 (wymagane przez Adobe)
+    tags.set(Tag.ForwardMatrix1, [
+        (4361, 10000), (3851, 10000), (1431, 10000),
+        (2225, 10000), (7169, 10000), (606, 10000),
+        (139, 10000), (971, 10000), (7141, 10000),
+    ])
+
+    # 3. Macierz jednostkowa kalibracji
+    tags.set(Tag.CameraCalibration1, [
+        (1, 1), (0, 1), (0, 1),
+        (0, 1), (1, 1), (0, 1),
+        (0, 1), (0, 1), (1, 1),
+    ])
+
+    # 4. Iluminant D65 (21), neutralny balans bieli i brak przesunięcia ekspozycji
     tags.set(Tag.CalibrationIlluminant1, 21)
-    # 3. Neutralny balans bieli (brak zafarbu i przekłamań jasności kanałów)
-    tags.set(Tag.AsShotNeutral, [[1, 1], [1, 1], [1, 1]])
-    # 4. Zerowa korekta ekspozycji bazowej (zapobiega automatycznemu przyciemnianiu)
+    tags.set(Tag.AsShotNeutral, [(1, 1), (1, 1), (1, 1)])
     tags.set(Tag.BaselineExposure, [(0, 1)])
 
+    # 5. Liniowa krzywa tonów (zapobiega nakładaniu przez Adobe własnej S-krzywej kontrastu)
+    tags.set(Tag.ToneCurve, [0, 0, 65535, 65535])
 
     target_dng.parent.mkdir(parents=True, exist_ok=True)
     r2d = RAW2DNG()
