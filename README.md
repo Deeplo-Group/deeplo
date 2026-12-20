@@ -10,7 +10,6 @@ This was created for the purpose of easy and **simple** photo conversion and for
 #### ✅ - SUPPORTED
 #### ⚠️ - WORKS WITH COMPROMISES
 #### ❌ - DONT WORK RIGHT NOW
-
 | Format    | Support |
 | -------- | ------- |
 | PNG  |   ✅  |
@@ -19,11 +18,11 @@ This was created for the purpose of easy and **simple** photo conversion and for
 | WEBP | ✅ |
 | ICO | ✅ |
 | TIFF | ✅ |
-| RAW | ✅ |
+| Adobe DNG (RAW) | ✅ |
 #### Documents
 | Format    | Support |
 | -------- | ------- |
-| PDF -> DOCX  |   ✅  
+| PDF -> DOCX  |   ⚠️ 
 | Other | ❌ |
 > Maybe work other conversions because i dont know about the pdf2docx library and others
 
@@ -31,7 +30,7 @@ This was created for the purpose of easy and **simple** photo conversion and for
 ### Binary 
 1. Install using uv:
 ```sh
-uv tool install "git+https://github.com/thatpentagon/deeplo.git@main"
+uv tool install "git+https://github.com/Deeplo-Group/deeplo"
 ```
 2. Done
 Usage is in cli tool. come on its not that hard
