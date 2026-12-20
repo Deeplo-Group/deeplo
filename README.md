@@ -24,6 +24,7 @@ This was created for the purpose of easy and **simple** photo conversion; here a
 # Installation
 ### Binary 
 1. Install using uv:
+```sh
 uv tool install "git+https://github.com/thatpentagon/deeplo.git@main"
 ```
 2. Done
