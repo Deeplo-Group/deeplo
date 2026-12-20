@@ -1,6 +1,6 @@
 # v1.1 – JPEG Support and More
 
-## 1.0 – New CLI Arguments (Including SVG Conversion)
+### New CLI Arguments (Including SVG Conversion)
 - `--quality QUALITY` – Output quality (especially for JPEG/JPG).
 - `--width WIDTH` – Output width.
 - `--height HEIGHT` – Output height.
@@ -16,13 +16,13 @@
 
 > **Note:** Resizing currently does not work with SVG outputs.
 
-## 1.1 – RAW Support (Beta)
+### RAW Support (Beta)
 - Added experimental RAW input/output support for beta testing.
 
-## 1.2 – Refurbished Packaging
+### Refurbished Packaging
 - Reworked package layout and build configuration for easier installation via `uv`.
 
-## 1.3 – Testing Suite
+### Testing Suite
 - Added a test file/suite for verifying conversions.
 
 ---
