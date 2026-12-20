@@ -1,3 +1,6 @@
+import os
+os.environ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1"
+
 from dataclasses import dataclass
 import pathlib
 import tempfile
@@ -8,6 +11,7 @@ import imageio.v3 as iio
 import vtracer
 from PIL import Image
 from pidng.core import RAW2DNG, DNGTags, Tag
+from .documents_conversion import *
 
 RESAMPLING_MAP = {
     "nearest": Image.Resampling.NEAREST,
@@ -19,7 +23,7 @@ RESAMPLING_MAP = {
 }
 
 PIL_FORMATS = {".webp", ".ico", ".bmp", ".tiff", ".gif", ".png", ".jpg", ".jpeg"}
-
+DOCUMENT_FORMATS = {".odt", ".docx", ".pdf"} # i plan add markdown files later ;) 
 
 @dataclass
 class img_params:
@@ -92,11 +96,26 @@ def _save_dng(arr_rgb: np.ndarray, target_dng: pathlib.Path, compress: bool) -> 
     tags.set(Tag.BlackLevel, [0, 0, 0])
     tags.set(Tag.WhiteLevel, [65535, 65535, 65535])
 
+    # --- POPRAWKA NAŚWIETLANIA I KOLORÓW ---
+    # 1. Macierz konwersji XYZ -> sRGB (D65), aby program wiedział, że to przestrzeń sRGB
+    tags.set(Tag.ColorMatrix1, [
+        (32406, 10000), (-15372, 10000), (-4986, 10000),
+        (-9689, 10000), (18758, 10000), (415, 10000),
+        (557, 10000), (-2040, 10000), (10570, 10000),
+    ])
+
+    # 2. Iluminant D65 (standardowy dla sRGB, kod 21)
+    tags.set(Tag.CalibrationIlluminant1, 21)
+    # 3. Neutralny balans bieli (brak zafarbu i przekłamań jasności kanałów)
+    tags.set(Tag.AsShotNeutral, [[1, 1], [1, 1], [1, 1]])
+    # 4. Zerowa korekta ekspozycji bazowej (zapobiega automatycznemu przyciemnianiu)
+    tags.set(Tag.BaselineExposure, [(0, 1)])
+
+
     target_dng.parent.mkdir(parents=True, exist_ok=True)
     r2d = RAW2DNG()
     r2d.options(tags, path="", compress=compress)
     r2d.convert(img_u16, filename=str(target_dng))
-
 
 def _save_svg(pil_img: Image.Image, target: pathlib.Path, config: img_params) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -135,14 +154,24 @@ def _save_raster(pil_img: Image.Image, target: pathlib.Path, out_ext: str, quali
 
     pil_img.save(target, **save_kwargs)
 
-
-def convert_images(p_input: pathlib.Path, p_output: pathlib.Path, config: img_params) -> None:
+# changed becuz of documents is getting support in beta
+def convert_files(p_input: pathlib.Path, p_output: pathlib.Path, config: img_params) -> None:
     ext_input = p_input.suffix.lower()
-    if ext_input not in PIL_FORMATS and ext_input != ".raw":
-        return
-
     out_ext = p_output.suffix.lower() if p_output.suffix else ext_input
     target = p_output if p_output.suffix else p_output.with_suffix(out_ext)
+
+    # 1. Najpierw obsługujemy dokumenty (w tym .pdf), zanim uruchomi się logika obrazów
+    if ext_input in DOCUMENT_FORMATS or out_ext in DOCUMENT_FORMATS:
+        log(f"Making {p_input} to {target}...")
+        warn("This feature is currently in an experimental version. You proceed at your own risk, accepting the possibility of file corruption or other issues.")
+        
+        # Używamy 'target' (który ma już poprawne rozszerzenie), a nie surowego 'p_output'
+        convert_document(p_input, target) 
+        return  # Przerywamy funkcję, żeby nie próbować otwierać dokumentu przez Image.open()
+
+    # 2. Dopiero tutaj sprawdzamy formaty graficzne
+    if ext_input not in PIL_FORMATS and ext_input != ".raw":
+        return
 
     log(f"Making {p_input} to {target}...")
 
