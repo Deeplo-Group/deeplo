@@ -23,28 +23,11 @@ This was created for the purpose of easy and **simple** photo conversion; here a
 > The RAW format worked (even in Adobe software), but the issue is that the photo ends up becoming brighter—that’s why.
 # Installation
 ### Binary 
-1. Download binary from github
-2. copy to /usr/bin or anywhere
-3. use
-### Source
-1. Clone Repository using this command:
-```sh
-git clone https://github.com/thatpentagon/deeplo.git
+1. Install using uv:
+uv tool install "git+https://github.com/thatpentagon/deeplo.git@main"
 ```
-2. make virtual env (especialy linux)
-```sh
-uv venv
-```
-3. Download Dependencies
-```sh
-uv pip install -r requirements.txt
-```
-4. Use it or build binary
-```sh
-chmod 755 bin_maker.sh
-./bin_maker.sh
-```
+2. Done
 Usage is in docs/CHEATSHEET.md
 
 ## Short Notes
-- Resizing sampler is **LANCZOS** (planned to support others)
+- RAW Brightness is planned to fix in next update
