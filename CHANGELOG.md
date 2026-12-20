@@ -1,3 +1,10 @@
+# v1.2-rc Documents conversion support
+> 
+In this rc i added:
+- simple **pdf** to **docx** conversion
+- fix of .raw files cannot imported into adobe products or others like ArtCraft
+- fixed .raw brightness
+
 # v1.1 – JPEG Support and More
 
 ### New CLI Arguments (Including SVG Conversion)

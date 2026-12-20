@@ -5,7 +5,7 @@ Deeplo is a suite for photo conversion.
 ---
 You know those websites where you go to convert something, but you run into limits and other restrictions?
 
-This was created for the purpose of easy and **simple** photo conversion; here are the supported formats: 
+This was created for the purpose of easy and **simple** photo conversion and for now testing document support so this is table of supporting formats:
 
 #### ✅ - SUPPORTED
 #### ⚠️ - WORKS WITH COMPROMISES
@@ -20,7 +20,13 @@ This was created for the purpose of easy and **simple** photo conversion; here a
 | ICO | ✅ |
 | TIFF | ✅ |
 | RAW | ✅ |
-> The RAW format worked (even in Adobe software), but the issue is that the photo ends up becoming brighter—that’s why.
+#### Documents
+| Format    | Support |
+| -------- | ------- |
+| PDF -> DOCX  |   ✅  
+| Other | ❌ |
+> Maybe work other conversions because i dont know about the pdf2docx library and others
+
 # Installation
 ### Binary 
 1. Install using uv:
@@ -28,7 +34,7 @@ This was created for the purpose of easy and **simple** photo conversion; here a
 uv tool install "git+https://github.com/thatpentagon/deeplo.git@main"
 ```
 2. Done
-Usage is in docs/CHEATSHEET.md
+Usage is in cli tool. come on its not that hard
 
 ## Short Notes
-- RAW Brightness is planned to fix in next update
+- Adding document conversion support.
