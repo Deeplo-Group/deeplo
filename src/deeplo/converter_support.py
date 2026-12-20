@@ -12,7 +12,7 @@ import vtracer
 from PIL import Image
 from pidng.core import RAW2DNG, DNGTags, Tag
 from .documents_conversion import *
-
+import tifffile
 RESAMPLING_MAP = {
     "nearest": Image.Resampling.NEAREST,
     "box": Image.Resampling.BOX,
@@ -80,57 +80,88 @@ def _srgb_to_linear_u16(arr: np.ndarray) -> np.ndarray:
     linear_u16 = np.clip(np.round(linear * 65535.0), 0, 65535).astype(np.uint16)
     return np.ascontiguousarray(linear_u16)
 
+def _rgb_to_bayer_rggb(img_u16: np.ndarray) -> np.ndarray:
+    h, w, _ = img_u16.shape
+    h_even = h - (h % 2)
+    w_even = w - (w % 2)
+    img = img_u16[:h_even, :w_even]
 
-def _save_dng(arr_rgb: np.ndarray, target_dng: pathlib.Path, compress: bool) -> None:
+    bayer = np.zeros((h_even, w_even), dtype=np.uint16)
+    bayer[0::2, 0::2] = img[0::2, 0::2, 0]  # R
+    bayer[0::2, 1::2] = img[0::2, 1::2, 1]  # G
+    bayer[1::2, 0::2] = img[1::2, 0::2, 1]  # G
+    bayer[1::2, 1::2] = img[1::2, 1::2, 2]  # B
+    return np.ascontiguousarray(bayer)
+
+
+def _rat(vals, den=10000):
+    """Flat (num, den, num, den, ...) list for RATIONAL/SRATIONAL tags."""
+    out = []
+    for v in vals:
+        out += [int(round(v * den)), den]
+    return tuple(out)
+
+# XYZ (D50) -> linear sRGB (Bradford-adapted)
+_COLOR_MATRIX = (
+    3.1339, -1.6169, -0.4906,
+   -0.9788,  1.9161,  0.0335,
+    0.0720, -0.2290,  1.4052,
+)
+
+def _save_dng(arr_rgb: np.ndarray, target_dng: pathlib.Path,
+              compress: bool = False, mode: str = "linear",
+              baseline_exposure: float = 0.0) -> None:
+    """
+    mode="linear": LinearRaw DNG, full RGB, best color (recommended)
+    mode="bayer" : RGGB CFA DNG (lossy mosaic, for software needing a CFA)
+    """
     img_u16 = _srgb_to_linear_u16(arr_rgb)
+    if mode == "bayer":
+        data = _rgb_to_bayer_rggb(img_u16)
+        photometric = 32803                      # CFA
+    else:
+        data = np.ascontiguousarray(img_u16)
+        photometric = 34892                      # LinearRaw
+    h, w = data.shape[:2]
 
-    tags = DNGTags()
-    tags.set(Tag.ImageWidth, img_u16.shape[1])
-    tags.set(Tag.ImageLength, img_u16.shape[0])
-    tags.set(Tag.BitsPerSample, [16, 16, 16])
-    tags.set(Tag.SamplesPerPixel, 3)
-    tags.set(Tag.PhotometricInterpretation, 34892)  # LinearRaw
-    tags.set(Tag.PlanarConfiguration, 1)
-    tags.set(Tag.DNGVersion, [1, 4, 0, 0])
-    tags.set(Tag.DNGBackwardVersion, [1, 2, 0, 0])
-    tags.set(Tag.UniqueCameraModel, "Linear sRGB Virtual Camera")
-    tags.set(Tag.BlackLevel, [0, 0, 0])
-    tags.set(Tag.WhiteLevel, [65535, 65535, 65535])
+    out_path = target_dng.with_suffix(".dng")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # 1. ColorMatrix1: macierz sRGB -> XYZ (D65) zgodna ze specyfikacją Adobe DNG
-    tags.set(Tag.ColorMatrix1, [
-        (4124, 10000), (3576, 10000), (1805, 10000),
-        (2126, 10000), (7152, 10000), (722, 10000),
-        (193, 10000), (1192, 10000), (9505, 10000),
-    ])
+    tags = [
+        (254,   4, 1, 0, True),                  # NewSubfileType = main image
+        (274,   3, 1, 1, True),                  # Orientation
+        (50706, 1, 4, (1, 4, 0, 0), True),       # DNGVersion
+        (50707, 1, 4, (1, 1, 0, 0), True),       # DNGBackwardVersion
+        (50708, 2, 18, "Linear sRGB Bayer\x00" if mode == "bayer"
+                  else "Linear sRGB RGB\x00\x00\x00", True),  # UniqueCameraModel
+        (50714, 3, 1, 0, True),                  # BlackLevel
+        (50717, 3, 1, 65535, True),              # WhiteLevel
+        (50721, 10, 9, _rat(_COLOR_MATRIX), True),            # ColorMatrix1
+        (50728, 5, 3, (1, 1, 1, 1, 1, 1), True),              # AsShotNeutral
+        (50730, 10, 1, _rat([baseline_exposure], 100), True), # BaselineExposure
+        (50778, 3, 1, 23, True),                 # CalibrationIlluminant1 = D50
+    ]
+    if mode == "bayer":
+        tags += [
+            (33421, 3, 2, (2, 2), True),         # CFARepeatPatternDim
+            (33422, 1, 4, (0, 1, 1, 2), True),   # CFAPattern RGGB
+            (50710, 1, 3, (0, 1, 2), True),      # CFAPlaneColor
+            (50711, 3, 1, 1, True),              # CFALayout
+        ]
 
-    # 2. ForwardMatrix1: mapuje zbalansowane liniowe sRGB bezpośrednio do XYZ D50 (wymagane przez Adobe)
-    tags.set(Tag.ForwardMatrix1, [
-        (4361, 10000), (3851, 10000), (1431, 10000),
-        (2225, 10000), (7169, 10000), (606, 10000),
-        (139, 10000), (971, 10000), (7141, 10000),
-    ])
+    kwargs = dict(
+        photometric=photometric,
+        compression=None,        # uncompressed -> clean StripOffsets/ByteCounts
+        rowsperstrip=h,          # single strip: tag 273 is one LONG
+        bigtiff=False,           # DNG must be classic TIFF
+        metadata=None,           # no JSON ImageDescription
+        software=False,
+        extratags=tags,
+    )
+    if mode == "linear":
+        kwargs["planarconfig"] = "contig"
 
-    # 3. Macierz jednostkowa kalibracji
-    tags.set(Tag.CameraCalibration1, [
-        (1, 1), (0, 1), (0, 1),
-        (0, 1), (1, 1), (0, 1),
-        (0, 1), (0, 1), (1, 1),
-    ])
-
-    # 4. Iluminant D65 (21), neutralny balans bieli i brak przesunięcia ekspozycji
-    tags.set(Tag.CalibrationIlluminant1, 21)
-    tags.set(Tag.AsShotNeutral, [(1, 1), (1, 1), (1, 1)])
-    tags.set(Tag.BaselineExposure, [(0, 1)])
-
-    # 5. Liniowa krzywa tonów (zapobiega nakładaniu przez Adobe własnej S-krzywej kontrastu)
-    tags.set(Tag.ToneCurve, [0, 0, 65535, 65535])
-
-    target_dng.parent.mkdir(parents=True, exist_ok=True)
-    r2d = RAW2DNG()
-    r2d.options(tags, path="", compress=compress)
-    r2d.convert(img_u16, filename=str(target_dng))
-
+    tifffile.imwrite(str(out_path), data, **kwargs)
 def _save_svg(pil_img: Image.Image, target: pathlib.Path, config: img_params) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp_dir:

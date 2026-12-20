@@ -18,7 +18,8 @@ dependencies = [
     "rawpy==0.28.0",
     "vtracer==1.0.0",
     "colorama==0.4.6",
-    "pdf2docx==0.5.13"
+    "pdf2docx==0.5.13",
+    "tifffile==2026.12.12"
 ]
 
 [project.scripts]
