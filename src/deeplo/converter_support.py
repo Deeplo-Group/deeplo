@@ -1,0 +1,175 @@
+from dataclasses import dataclass
+import pathlib
+import tempfile
+import numpy as np
+import rawpy
+from .loginfo import *
+import imageio.v3 as iio
+import vtracer
+from PIL import Image
+from pidng.core import RAW2DNG, DNGTags, Tag
+
+RESAMPLING_MAP = {
+    "nearest": Image.Resampling.NEAREST,
+    "box": Image.Resampling.BOX,
+    "bilinear": Image.Resampling.BILINEAR,
+    "hamming": Image.Resampling.HAMMING,
+    "bicubic": Image.Resampling.BICUBIC,
+    "lanczos": Image.Resampling.LANCZOS,
+}
+
+PIL_FORMATS = {".webp", ".ico", ".bmp", ".tiff", ".gif", ".png", ".jpg", ".jpeg"}
+
+
+@dataclass
+class img_params:
+    width: int | None
+    height: int | None
+    quality: int
+    sampling: str
+    colormode: str
+    mode_for_svg: str
+    filter_speckle: int
+    color_precision: int
+    layer_difference: int
+    corner_threshold: int
+    hierarchical: str
+    compress_raw: bool
+
+
+def resolve_resampling(value, default: Image.Resampling = Image.Resampling.LANCZOS) -> Image.Resampling:
+    if isinstance(value, Image.Resampling):
+        return value
+    if isinstance(value, int):
+        return Image.Resampling(value)
+    if isinstance(value, str):
+        return RESAMPLING_MAP.get(value.strip().lower(), default)
+    return default
+
+
+def _compute_target_size(src_w: int, src_h: int, width: int | None, height: int | None) -> tuple[int, int]:
+    if width is not None and height is not None:
+        return (int(width), int(height))
+    if width is not None:
+        return (int(width), max(1, round(src_h * (int(width) / src_w))))
+    if height is not None:
+        return (max(1, round(src_w * (int(height) / src_h))), int(height))
+    return (src_w, src_h)
+
+
+def _srgb_to_linear_u16(arr: np.ndarray) -> np.ndarray:
+    if arr.ndim == 2:
+        arr = np.repeat(arr[..., None], 3, axis=2)
+    elif arr.ndim == 3 and arr.shape[2] == 4:
+        arr = arr[..., :3]
+
+    if arr.dtype == np.uint16:
+        norm = arr.astype(np.float32) / 65535.0
+    else:
+        norm = arr.astype(np.float32) / 255.0
+
+    linear = np.where(
+        norm <= 0.04045,
+        norm / 12.92,
+        ((norm + 0.055) / 1.055) ** 2.4,
+    )
+    linear_u16 = np.clip(np.round(linear * 65535.0), 0, 65535).astype(np.uint16)
+    return np.ascontiguousarray(linear_u16)
+
+
+def _save_dng(arr_rgb: np.ndarray, target_dng: pathlib.Path, compress: bool) -> None:
+    img_u16 = _srgb_to_linear_u16(arr_rgb)
+
+    tags = DNGTags()
+    tags.set(Tag.ImageWidth, img_u16.shape[1])
+    tags.set(Tag.ImageLength, img_u16.shape[0])
+    tags.set(Tag.BitsPerSample, [16, 16, 16])
+    tags.set(Tag.SamplesPerPixel, 3)
+    tags.set(Tag.PhotometricInterpretation, 34892)  # LinearRaw
+    tags.set(Tag.PlanarConfiguration, 1)
+    tags.set(Tag.DNGVersion, [1, 4, 0, 0])
+    tags.set(Tag.DNGBackwardVersion, [1, 2, 0, 0])
+    tags.set(Tag.BlackLevel, [0, 0, 0])
+    tags.set(Tag.WhiteLevel, [65535, 65535, 65535])
+
+    target_dng.parent.mkdir(parents=True, exist_ok=True)
+    r2d = RAW2DNG()
+    r2d.options(tags, path="", compress=compress)
+    r2d.convert(img_u16, filename=str(target_dng))
+
+
+def _save_svg(pil_img: Image.Image, target: pathlib.Path, config: img_params) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_png = pathlib.Path(tmp_dir) / "trace.png"
+        trace_src = pil_img if pil_img.mode in {"RGB", "RGBA"} else pil_img.convert("RGBA")
+        trace_src.save(tmp_png, format="PNG")
+
+        vtracer.convert_image_to_svg_py(
+            str(tmp_png),
+            str(target),
+            colormode=config.colormode,
+            hierarchical=config.hierarchical,
+            mode=config.mode_for_svg,
+            filter_speckle=config.filter_speckle,
+            color_precision=config.color_precision,
+            layer_difference=config.layer_difference,
+            corner_threshold=config.corner_threshold,
+        )
+
+
+def _save_raster(pil_img: Image.Image, target: pathlib.Path, out_ext: str, quality: int | None) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    save_kwargs = {}
+
+    if out_ext in {".jpg", ".jpeg"}:
+        if pil_img.mode not in {"RGB", "L"}:
+            pil_img = pil_img.convert("RGB")
+        save_kwargs["format"] = "JPEG"
+        if quality is not None:
+            save_kwargs["quality"] = quality
+    elif out_ext == ".webp" and quality is not None:
+        save_kwargs["quality"] = quality
+    elif out_ext == ".ico":
+        save_kwargs["format"] = "ICO"
+
+    pil_img.save(target, **save_kwargs)
+
+
+def convert_images(p_input: pathlib.Path, p_output: pathlib.Path, config: img_params) -> None:
+    ext_input = p_input.suffix.lower()
+    if ext_input not in PIL_FORMATS and ext_input != ".raw":
+        return
+
+    out_ext = p_output.suffix.lower() if p_output.suffix else ext_input
+    target = p_output if p_output.suffix else p_output.with_suffix(out_ext)
+
+    log(f"Making {p_input} to {target}...")
+
+    if ext_input == ".raw":
+        with rawpy.imread(p_input) as raw:
+            rgb = raw.postprocess(use_camera_wb=True, output_bps=8)
+        work_img = Image.fromarray(rgb)
+    else:
+        with Image.open(p_input) as img:
+            work_img = img.copy()
+
+    target_size = _compute_target_size(work_img.width, work_img.height, config.width, config.height)
+    if target_size != (work_img.width, work_img.height):
+        resample = resolve_resampling(config.sampling, default=Image.Resampling.LANCZOS)
+        work_img = work_img.resize(target_size, resample)
+
+    if out_ext == ".svg":
+        _save_svg(work_img, target, config)
+        return
+
+    if out_ext == ".raw":
+        _save_dng(np.asarray(work_img), target.with_suffix(".dng"), compress=config.compress_raw)
+        return
+
+    if ext_input == ".raw" and out_ext not in PIL_FORMATS:
+        write_kwargs = {"quality": config.quality} if out_ext in {".jpg", ".jpeg", ".webp"} else {}
+        iio.imwrite(target, np.asarray(work_img), **write_kwargs)
+        return
+
+    _save_raster(work_img, target, out_ext, config.quality)

@@ -1,0 +1,11 @@
+colorama==0.4.6
+imageio==2.38.2
+markdown-it-py==4.4.0
+mdurl==0.1.2
+nuitka==4.4.4
+numpy==2.5.5
+pidng==4.0.9
+pillow==13.0.0
+pygments==2.21.0
+rawpy==0.28.0
+vtracer==1.0.0
